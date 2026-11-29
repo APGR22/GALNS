@@ -16,7 +16,7 @@ typedef struct GALNS_Internal_NodesystemHeader
 
     void *metadata;
 
-    GALNS_NodeIndex end_node_index;
+    GALNS_AtomicNodeIndex atomic_end_node_index;
 
     GALNS_Version version;
 
@@ -33,6 +33,7 @@ struct GALNS_Nodesystem
 {
     GALNS_IOInterface io_stream;
     GALNS_Internal_NodesystemHeader header;
+    GALNS_AtomicEOFOffset atomic_eof_offset;
 };
 
 size_t _GALNS_Internal_GetNodesystemHeaderSize();

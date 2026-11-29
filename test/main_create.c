@@ -1,5 +1,44 @@
 #include "main.h"
 
+typedef struct thr_CreateNode_arg_t
+{
+    GALNS_Nodesystem *nodesystem;
+    GALNS_NodeIndex dst_node_index;
+} thr_CreateNode_arg_t;
+
+void *thr_CreateNode(void *v_arg)
+{
+    thr_CreateNode_arg_t *arg = v_arg;
+
+    arg->dst_node_index = GALNS_CreateNode(arg->nodesystem);
+
+    printf("thr node index:  %d\n", arg->dst_node_index);
+
+    return NULL;
+}
+
+#define CREATENODES_COUNT 10
+
+typedef struct thr_CreateNodes_arg_t
+{
+    GALNS_Nodesystem *nodesystem;
+    uint64_t index;
+    uint32_t count;
+    int64_t dst_rst_count;
+    GALNS_NodeIndex dst_node_indexes[CREATENODES_COUNT];
+} thr_CreateNodes_arg_t;
+
+void *thr_CreateNodes(void *v_arg)
+{
+    thr_CreateNodes_arg_t *arg = v_arg;
+
+    arg->dst_rst_count = GALNS_CreateNodes(arg->nodesystem, arg->count, arg->dst_node_indexes);
+
+    printf("--- run thr %llu\n", arg->index);
+
+    return NULL;
+}
+
 int main()
 {
     puts("LOG: Init");
@@ -51,19 +90,56 @@ int main()
         metadata[index] = index % 256;
     }
 
-    puts("LOG: Create Node");
-    printf("Test: Get Node index is %lld\n", GALNS_CreateNode(nodesystem));
+    puts("LOG: Create Node per threads");
+    pthread_t thrs_createnode[10];
+    thr_CreateNode_arg_t thr_args_createnode[sizeof(thrs_createnode) / sizeof(pthread_t)];
 
-    puts("LOG: Create Nodes (2)");
-    GALNS_NodeIndex temp_indexes[2];
-    int64_t new_node_count = GALNS_CreateNodes(nodesystem, sizeof(temp_indexes) / sizeof(GALNS_NodeIndex), temp_indexes);
-    printf("Test: Node count is %lld\n", new_node_count);
     puts("---");
-    for (uint64_t index = 0; index < sizeof(temp_indexes) / sizeof(GALNS_NodeIndex); index++)
+    for (uint64_t index = 0; index < sizeof(thrs_createnode) / sizeof(pthread_t); index++)
     {
-        printf("New Index: %u\n", temp_indexes[index]);
+        thr_args_createnode[index].nodesystem = nodesystem;
+        pthread_create(&thrs_createnode[index], NULL, thr_CreateNode, &thr_args_createnode[index]);
+    }
+    for (uint64_t index = 0; index < sizeof(thrs_createnode) / sizeof(pthread_t); index++)
+    {
+        pthread_join(thrs_createnode[index], NULL);
     }
     puts("---");
+
+    puts("LOG: Create Nodes per threads");
+    pthread_t thrs_createnodes[2];
+    thr_CreateNodes_arg_t thr_args_createnodes[sizeof(thrs_createnodes) / sizeof(pthread_t)];
+
+    puts("---");
+    for (uint64_t index = 0; index < sizeof(thrs_createnodes) / sizeof(pthread_t); index++)
+    {
+        thr_args_createnodes[index].nodesystem = nodesystem;
+        thr_args_createnodes[index].count = CREATENODES_COUNT;
+        thr_args_createnodes[index].index = index;
+
+        pthread_create(&thrs_createnodes[index], NULL, thr_CreateNodes, &thr_args_createnodes[index]);
+    }
+    for (uint64_t index = 0; index < sizeof(thrs_createnodes) / sizeof(pthread_t); index++)
+    {
+        pthread_join(thrs_createnodes[index], NULL);
+    }
+    puts("---");
+
+    puts("---");
+    for (uint64_t index = 0; index < sizeof(thr_args_createnodes) / sizeof(thr_CreateNodes_arg_t); index++)
+    {
+        printf("thr [%llu] count: %d\n", thr_args_createnodes[index].index, thr_args_createnodes[index].dst_rst_count);
+        puts("|---");
+        for (uint64_t index_child = 0; index_child < thr_args_createnodes[index].dst_rst_count; index_child++)
+        {
+            printf("node index %u\n", thr_args_createnodes[index].dst_node_indexes[index_child]);
+        }
+        puts("|---");
+    }
+    puts("---");
+
+    puts("LOG: Get End Node Index");
+    printf("--- end_node_index: %u\n", GALNS_GetEndNodeIndex(nodesystem));
 
     puts("LOG: Open Node 0");
     GALNS_Nodestream *node0 = GALNS_OpenNode(nodesystem, 0);

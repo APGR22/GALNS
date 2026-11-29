@@ -1,10 +1,14 @@
 #include <galns/nodesystem/nodestream.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
+#include <stdatomic.h>
 #include "nodestream.c.h"
 #include "nodesystem.c.h"
 #include "../galns.c.h"
 #include "../debug.c.h"
+
+atomic_bool __galns_internal_atomic_set_eof_ops_lock = false;
 
 int __GALNS_Internal_ConvertNodeConfig2Bin(
     void *dst,
@@ -104,17 +108,78 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem)
 {
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", -1);
 
-    if (nodesystem->header.end_node_index == UINT32_MAX)
-        GALNS_INTERNAL_DEBUG_ERROR_RETURN("It has reach max node index", -2);
+    GALNS_NodeIndex cur_end_node_index = atomic_load_explicit(&(nodesystem->header.atomic_end_node_index), memory_order_acquire);
+    GALNS_NodeIndex end_node_index_desired = 0; // null
 
-    GALNS_NodeIndex cur_end_node_index = nodesystem->header.end_node_index++;
+    while (true)
+    {
+        if (cur_end_node_index == UINT32_MAX)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("It has reach max node index", -2);
 
-    if (nodesystem->io_stream.set_eof(
-        GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * cur_end_node_index)
-    ) < 0)
-        GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+        end_node_index_desired = cur_end_node_index + 1;
 
-    return cur_end_node_index;
+        // if the atomic var still same, store desired var. Otherwise continue loop
+        if (atomic_compare_exchange_weak_explicit(
+            &(nodesystem->header.atomic_end_node_index),
+            &cur_end_node_index,
+            end_node_index_desired,
+            memory_order_release,
+            memory_order_relaxed
+        ))
+            break;
+    }
+
+    // for make sure
+    GALNS_NodeIndex get_node_index = end_node_index_desired - 1;
+
+    GALNS_EOFOffset eof_offset_desired = GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * end_node_index_desired);
+    atomic_bool cur_set_eof_ops_lock = false; // expected
+
+    // Need optimize here
+
+    while (true)
+    {
+        cur_set_eof_ops_lock = false; // expected
+
+        // if unlocked, lock it. Otherwise continue loop
+        if (!atomic_compare_exchange_weak_explicit(
+            &__galns_internal_atomic_set_eof_ops_lock,
+            &cur_set_eof_ops_lock,
+            true,
+            memory_order_release,
+            memory_order_relaxed
+        ))
+            continue;
+
+        // if eof offset has already more than equal desired, then do nothing
+        if (
+            atomic_load_explicit(&(nodesystem->atomic_eof_offset), memory_order_acquire) >=
+            eof_offset_desired
+        )
+        {
+            // unlock it
+            atomic_store_explicit(&(__galns_internal_atomic_set_eof_ops_lock), false, memory_order_release);
+
+            break;
+        }
+
+        if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+        {
+            // unlock it
+            atomic_store_explicit(&(__galns_internal_atomic_set_eof_ops_lock), false, memory_order_release);
+
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+        }
+
+        atomic_store_explicit(&(nodesystem->atomic_eof_offset), eof_offset_desired, memory_order_release);
+
+        // unlock it
+        atomic_store_explicit(&(__galns_internal_atomic_set_eof_ops_lock), false, memory_order_release);
+
+        break;
+    }
+
+    return get_node_index;
 }
 
 int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS_NodeIndex *dst_result)
@@ -122,24 +187,100 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", -1);
     if (maxcount == 0) return 0;
 
-    uint32_t count = maxcount;
-    uint32_t left = UINT32_MAX - nodesystem->header.end_node_index;
+    GALNS_NodeIndex cur_end_node_index = atomic_load_explicit(&(nodesystem->header.atomic_end_node_index), memory_order_acquire);
 
-    if (left == 0) return 0;
-    if (count > left) count = left;
+    uint32_t count = 0; // null
+    uint32_t left = 0; // null
+    GALNS_NodeIndex end_node_index_desired = 0; // null
 
-    GALNS_NodeIndex prev_end_node_index = nodesystem->header.end_node_index;
-    nodesystem->header.end_node_index += count;
+    // Need optimize here
 
-    if (nodesystem->io_stream.set_eof(
-        GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * nodesystem->header.end_node_index)
-    ) < 0)
-        GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -2);
+    while (true)
+    {
+        left = UINT32_MAX - cur_end_node_index;
+
+        if (left == 0) return 0;
+        if (maxcount > left) count = left;
+        else count = maxcount;
+
+        end_node_index_desired = cur_end_node_index + count;
+
+        // if the atomic var still same, store desired var. Otherwise continue loop
+        if (atomic_compare_exchange_weak_explicit(
+            &(nodesystem->header.atomic_end_node_index),
+            &cur_end_node_index,
+            end_node_index_desired,
+            memory_order_release,
+            memory_order_relaxed
+        ))
+            break;
+    }
+
+    // for make sure
+    GALNS_NodeIndex get_node_index = end_node_index_desired - count;
+
+    GALNS_EOFOffset eof_offset_desired = GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * end_node_index_desired);
+    atomic_bool cur_set_eof_ops_lock = false; // expected
+
+    while (true)
+    {
+        cur_set_eof_ops_lock = false; // expected
+
+        // if unlocked, lock it. Otherwise continue loop
+        if (!atomic_compare_exchange_weak_explicit(
+            &__galns_internal_atomic_set_eof_ops_lock,
+            &cur_set_eof_ops_lock,
+            true,
+            memory_order_release,
+            memory_order_relaxed
+        ))
+            continue;
+
+        // if eof offset has already more than equal desired, then do nothing
+        if (
+            atomic_load_explicit(&(nodesystem->atomic_eof_offset), memory_order_acquire) >=
+            eof_offset_desired
+        )
+        {
+            // unlock it
+            atomic_store_explicit(&(__galns_internal_atomic_set_eof_ops_lock), false, memory_order_release);
+
+            break;
+        }
+
+        if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+        {
+            // unlock it
+            atomic_store_explicit(&(__galns_internal_atomic_set_eof_ops_lock), false, memory_order_release);
+
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+        }
+
+        atomic_store_explicit(&(nodesystem->atomic_eof_offset), eof_offset_desired, memory_order_release);
+
+        // unlock it
+        atomic_store_explicit(&(__galns_internal_atomic_set_eof_ops_lock), false, memory_order_release);
+
+        break;
+    }
+
+//     uint32_t left = UINT32_MAX - nodesystem->header.atomic_end_node_index;
+
+//     if (left == 0) return 0;
+//     if (count > left) count = left;
+
+//     GALNS_NodeIndex prev_end_node_index = nodesystem->header.atomic_end_node_index;
+//     nodesystem->header.atomic_end_node_index += count;
+
+//     if (nodesystem->io_stream.set_eof(
+//         GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * nodesystem->header.atomic_end_node_index)
+//     ) < 0)
+//         GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -2);
 
     if (dst_result)
     {
         for (
-            uint64_t index = 0, node_index = prev_end_node_index;
+            uint64_t index = 0, node_index = get_node_index;
             index < count;
             index++, node_index++
         )
@@ -154,7 +295,7 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
 GALNS_Nodestream *GALNS_OpenNode(GALNS_Nodesystem *nodesystem, GALNS_NodeIndex node_index)
 {
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", NULL);
-    if (node_index >= nodesystem->header.end_node_index) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: node_index exceeds Node counts", NULL);
+    if (node_index >= nodesystem->header.atomic_end_node_index) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: node_index exceeds Node counts", NULL);
 
     /* INIT */
 

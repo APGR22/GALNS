@@ -1,6 +1,7 @@
 #include <galns/galns.h>
 #include <stdio.h>
 #include <string.h>
+#include <pthread.h>
 
 #ifdef GALNS_PLATFORM_WINDOWS
 #   include <fileapi.h>

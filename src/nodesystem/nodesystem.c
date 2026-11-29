@@ -22,7 +22,7 @@ size_t _GALNS_Internal_GetNodesystemHeaderSize()
         + sizeof(dummy->header.max_node_hash_size)
         + sizeof(dummy->header.node_size)
         + sizeof(dummy->header.metadata_size)
-        + sizeof(dummy->header.end_node_index)
+        + sizeof(dummy->header.atomic_end_node_index)
         + GALNS_MAX_NODESYSTEM_METADATA_SIZE
         + sizeof(dummy->header.header_hash)
     ;
@@ -35,6 +35,8 @@ int __GALNS_Internal_ConvertNodesystemHeader2Bin(void *dst, GALNS_Nodesystem *no
 
     off_t offset = 0;
     size16_t member_size = 0;
+
+    GALNS_NodeIndex temp_end_node_index = atomic_load_explicit(&(nodesystem->header.atomic_end_node_index), memory_order_acquire);
 
     member_size = sizeof(nodesystem->header.version.major);
     memcpy(dst + offset, &(nodesystem->header.version.major), member_size);
@@ -72,8 +74,8 @@ int __GALNS_Internal_ConvertNodesystemHeader2Bin(void *dst, GALNS_Nodesystem *no
     memcpy(dst + offset, &(nodesystem->header.metadata_size), member_size);
     offset += member_size;
 
-    member_size = sizeof(nodesystem->header.end_node_index);
-    memcpy(dst + offset, &(nodesystem->header.end_node_index), member_size);
+    member_size = sizeof(nodesystem->header.atomic_end_node_index);
+    memcpy(dst + offset, &(temp_end_node_index), member_size);
     offset += member_size;
 
     member_size = nodesystem->header.metadata_size;
@@ -94,6 +96,8 @@ int __GALNS_Internal_ConvertBin2NodesystemHeader(GALNS_Nodesystem *nodesystem, v
 
     off_t offset = 0;
     size16_t member_size = 0;
+
+    GALNS_NodeIndex temp_end_node_index = 0;
 
     member_size = sizeof(nodesystem->header.version.major);
     memcpy(&(nodesystem->header.version.major), src + offset, member_size);
@@ -131,8 +135,8 @@ int __GALNS_Internal_ConvertBin2NodesystemHeader(GALNS_Nodesystem *nodesystem, v
     memcpy(&(nodesystem->header.metadata_size), src + offset, member_size);
     offset += member_size;
 
-    member_size = sizeof(nodesystem->header.end_node_index);
-    memcpy(&(nodesystem->header.end_node_index), src + offset, member_size);
+    member_size = sizeof(nodesystem->header.atomic_end_node_index);
+    memcpy(&(temp_end_node_index), src + offset, member_size);
     offset += member_size;
 
     member_size = nodesystem->header.metadata_size;
@@ -142,6 +146,9 @@ int __GALNS_Internal_ConvertBin2NodesystemHeader(GALNS_Nodesystem *nodesystem, v
     member_size = sizeof(nodesystem->header.header_hash);
     memcpy(&(nodesystem->header.header_hash), src + offset, member_size);
     offset += member_size;
+
+    
+    atomic_store_explicit(&(nodesystem->header.atomic_end_node_index), temp_end_node_index, memory_order_release);
 
     return 0;
 }
@@ -160,6 +167,8 @@ ssize_t __GALNS_Internal_HashNodesystemHeader(unsigned char *dst, GALNS_Internal
     unsigned char buffer[EVP_MAX_MD_SIZE] = {0};
     unsigned int length = 0;
 
+    GALNS_NodeIndex temp_end_node_index = atomic_load_explicit(&(nodesystemheader->atomic_end_node_index), memory_order_acquire);
+
     /* CODE */
 
     ret = EVP_DigestInit_ex2(ctx, __galns_hash_md, NULL);
@@ -177,7 +186,7 @@ ssize_t __GALNS_Internal_HashNodesystemHeader(unsigned char *dst, GALNS_Internal
     if (ret != 1) goto error;
     ret = EVP_DigestUpdate(ctx, &(nodesystemheader->metadata_size),         sizeof(nodesystemheader->metadata_size)         );
     if (ret != 1) goto error;
-    ret = EVP_DigestUpdate(ctx, &(nodesystemheader->end_node_index),        sizeof(nodesystemheader->end_node_index)        );
+    ret = EVP_DigestUpdate(ctx, &(temp_end_node_index),                     sizeof(nodesystemheader->atomic_end_node_index)        );
     if (ret != 1) goto error;
     ret = EVP_DigestUpdate(ctx, nodesystemheader->metadata,                 nodesystemheader->metadata_size                 );
     if (ret != 1) goto error;
@@ -247,8 +256,9 @@ GALNS_Nodesystem *GALNS_CreateNodesystem(
     nodesystem->header.max_node_hash_size = node_hash_size;
     nodesystem->header.node_size = _GALNS_Internal_GetNodeConfigSize(nodesystem);
     nodesystem->header.metadata_size = metadata_size;
-    nodesystem->header.end_node_index = 0;
+    atomic_store_explicit(&(nodesystem->header.atomic_end_node_index), 0, memory_order_relaxed);
     nodesystem->header.metadata = metadata;
+    atomic_store_explicit(&(nodesystem->atomic_eof_offset), GALNS_INTERNAL_MAX_NODESYSTEM_HEADER, memory_order_relaxed);
 
     if (__GALNS_Internal_HashNodesystemHeader(nodesystem->header.header_hash, &(nodesystem->header)) <= 0)
         GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to hash Nodesystem header", error);
@@ -258,7 +268,7 @@ GALNS_Nodesystem *GALNS_CreateNodesystem(
     if (io_stream->write(0, bin, bin_size) < 0)
         GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to write Nodesystem header", error);
 
-    if (io_stream->set_eof(GALNS_INTERNAL_MAX_NODESYSTEM_HEADER) < 0)
+    if (io_stream->set_eof(atomic_load_explicit(&(nodesystem->atomic_eof_offset), memory_order_relaxed)) < 0)
         GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to set EOF", error);
 
     /* CLEANUP */
@@ -347,6 +357,15 @@ GALNS_Nodesystem *GALNS_LoadNodesystem(
     if (dst_node_hash_size) *dst_node_hash_size = nodesystem->header.max_node_hash_size;
     if (dst_metadata_size) *dst_metadata_size = nodesystem->header.metadata_size;
 
+    atomic_store_explicit(
+        &(nodesystem->atomic_eof_offset),
+            GALNS_MAX_NODESYSTEM_METADATA_SIZE
+            + (
+                nodesystem->header.node_size * atomic_load_explicit(&(nodesystem->header.atomic_end_node_index), memory_order_acquire)
+            ),
+        memory_order_release
+    );
+
     /* CLEANUP */
 
     free(bin);
@@ -372,7 +391,7 @@ GALNS_NodeIndexOrError GALNS_GetEndNodeIndex(GALNS_Nodesystem *nodesystem)
 {
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", -1);
 
-    return nodesystem->header.end_node_index;
+    return atomic_load_explicit(&(nodesystem->header.atomic_end_node_index), memory_order_relaxed);
 }
 
 void *GALNS_GetNodesystemMetadata(GALNS_Nodesystem *nodesystem)
