@@ -25,7 +25,7 @@ typedef struct GALNS_NodeConfig
 GALNS_API GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem);
 /**
  * @param dst_result The length depends to the @p `maxcount` . It may be NULL
- * @return Total nodes those successed to be created
+ * @return Total nodes those successed to be created. Or error if negative
  */
 GALNS_API int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS_NodeIndex *dst_result);
 GALNS_API GALNS_Nodestream *GALNS_OpenNode(GALNS_Nodesystem *nodesystem, GALNS_NodeIndex node_index);
