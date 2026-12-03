@@ -10,7 +10,7 @@ void *thr_CreateNode(void *v_arg)
 {
     thr_CreateNode_arg_t *arg = v_arg;
 
-    arg->dst_node_index = GALNS_CreateNode(arg->nodesystem);
+    arg->dst_node_index = GALNS_CreateNode(arg->nodesystem, true);
 
     printf("thr node index:  %d\n", arg->dst_node_index);
 
@@ -32,7 +32,7 @@ void *thr_CreateNodes(void *v_arg)
 {
     thr_CreateNodes_arg_t *arg = v_arg;
 
-    arg->dst_rst_count = GALNS_CreateNodes(arg->nodesystem, arg->count, arg->dst_node_indexes);
+    arg->dst_rst_count = GALNS_CreateNodes(arg->nodesystem, arg->count, arg->dst_node_indexes, true);
 
     printf("--- run thr %llu\n", arg->index);
 
@@ -135,6 +135,19 @@ int main()
             printf("node index %u\n", thr_args_createnodes[index].dst_node_indexes[index_child]);
         }
         puts("|---");
+    }
+    puts("---");
+
+    puts("LOG: Create Node without multithreads");
+    printf("--- get node index: %u\n", GALNS_CreateNode(nodesystem, false));
+
+    puts("LOG: Create Nodes without multithreads");
+    GALNS_NodeIndex createnodes[CREATENODES_COUNT];
+    GALNS_CreateNodes(nodesystem, CREATENODES_COUNT, createnodes, false);
+    puts("---\nget node indexes");
+    for (uint64_t index = 0; index < sizeof(createnodes) / sizeof(GALNS_NodeIndex); index++)
+    {
+        printf("[%llu]: %u\n", index, createnodes[index]);
     }
     puts("---");
 

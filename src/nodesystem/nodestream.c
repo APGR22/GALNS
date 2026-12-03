@@ -105,29 +105,40 @@ size_t _GALNS_Internal_GetNodeConfigSize(GALNS_Nodesystem *nodesystem)
     ;
 }
 
-GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem)
+GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem, bool use_multithreads)
 {
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", -1);
 
     GALNS_NodeIndex cur_end_node_index = atomic_load_explicit(&(nodesystem->header.atomic_end_node_index), memory_order_acquire);
     GALNS_NodeIndex end_node_index_desired = 0; // null
 
-    do
+    if (use_multithreads)
+    {
+        do
+        {
+            if (cur_end_node_index == UINT32_MAX)
+                GALNS_INTERNAL_DEBUG_ERROR_RETURN("It has reach max node index", -2);
+
+            end_node_index_desired = cur_end_node_index + 1;
+
+        // if still same, store desired and break loop. Otherwise continue loop
+        } while (
+            !atomic_compare_exchange_weak_explicit(
+                &(nodesystem->header.atomic_end_node_index),
+                &cur_end_node_index,
+                end_node_index_desired,
+                memory_order_release,
+                memory_order_relaxed
+        ));
+    }
+    else
     {
         if (cur_end_node_index == UINT32_MAX)
             GALNS_INTERNAL_DEBUG_ERROR_RETURN("It has reach max node index", -2);
 
+        atomic_fetch_add_explicit(&(nodesystem->header.atomic_end_node_index), 1, memory_order_relaxed);
         end_node_index_desired = cur_end_node_index + 1;
-
-    // if still same, store desired and break loop. Otherwise continue loop
-    } while (
-        !atomic_compare_exchange_weak_explicit(
-            &(nodesystem->header.atomic_end_node_index),
-            &cur_end_node_index,
-            end_node_index_desired,
-            memory_order_release,
-            memory_order_relaxed
-    ));
+    }
 
     // for make sure
     GALNS_NodeIndex get_node_index = end_node_index_desired - 1;
@@ -135,35 +146,53 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem)
     GALNS_EOFOffset cur_eof_offset = atomic_load_explicit(&(nodesystem->atomic_eof_offset), memory_order_acquire);
     GALNS_EOFOffset eof_offset_desired = GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * end_node_index_desired);
 
-    // if still less than desired, then continue loop. Otherwise break
-    while (cur_eof_offset < eof_offset_desired)
+    if (use_multithreads)
     {
-        // if still same, then store desired and break
-        if (atomic_compare_exchange_weak_explicit(
-            &(nodesystem->atomic_eof_offset),
-            &cur_eof_offset,
-            eof_offset_desired,
-            memory_order_release,
-            memory_order_relaxed
-        ))
-            break;
+        // if still less than desired, then continue loop. Otherwise break
+        while (cur_eof_offset < eof_offset_desired)
+        {
+            // if still same, then store desired and break
+            if (atomic_compare_exchange_weak_explicit(
+                &(nodesystem->atomic_eof_offset),
+                &cur_eof_offset,
+                eof_offset_desired,
+                memory_order_release,
+                memory_order_relaxed
+            ))
+                break;
+        }
+    }
+    else
+    {
+        if (cur_eof_offset < eof_offset_desired)
+        {
+            atomic_store_explicit(&(nodesystem->atomic_eof_offset), eof_offset_desired, memory_order_release);
+        }
     }
 
-    pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
-
-    if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+    if (use_multithreads)
     {
+        pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
+
+        if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+        {
+            pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+        }
+
         pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
-
-        GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
     }
-
-    pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+    else
+    {
+        if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+    }
 
     return get_node_index;
 }
 
-int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS_NodeIndex *dst_result)
+int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS_NodeIndex *dst_result, bool use_multithreads)
 {
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", -1);
     if (maxcount == 0) return 0;
@@ -174,7 +203,29 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
     uint32_t left = 0; // null
     GALNS_NodeIndex end_node_index_desired = 0; // null
 
-    do
+    if (use_multithreads)
+    {
+        do
+        {
+            left = UINT32_MAX - cur_end_node_index;
+
+            if (left == 0) return 0;
+            if (maxcount > left) count = left;
+            else count = maxcount;
+
+            end_node_index_desired = cur_end_node_index + count;
+
+        // if still same, store desired and break loop. Otherwise continue loop
+        } while (
+            !atomic_compare_exchange_weak_explicit(
+                &(nodesystem->header.atomic_end_node_index),
+                &cur_end_node_index,
+                end_node_index_desired,
+                memory_order_release,
+                memory_order_relaxed
+        ));
+    }
+    else
     {
         left = UINT32_MAX - cur_end_node_index;
 
@@ -182,17 +233,9 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
         if (maxcount > left) count = left;
         else count = maxcount;
 
+        atomic_fetch_add_explicit(&(nodesystem->header.atomic_end_node_index), count, memory_order_release);
         end_node_index_desired = cur_end_node_index + count;
-
-    // if still same, store desired and break loop. Otherwise continue loop
-    } while (
-        !atomic_compare_exchange_weak_explicit(
-            &(nodesystem->header.atomic_end_node_index),
-            &cur_end_node_index,
-            end_node_index_desired,
-            memory_order_release,
-            memory_order_relaxed
-    ));
+    }
 
     // for make sure
     GALNS_NodeIndex get_node_index = end_node_index_desired - count;
@@ -200,30 +243,48 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
     GALNS_EOFOffset cur_eof_offset = atomic_load_explicit(&(nodesystem->atomic_eof_offset), memory_order_acquire);
     GALNS_EOFOffset eof_offset_desired = GALNS_INTERNAL_MAX_NODESYSTEM_HEADER + (nodesystem->header.node_size * end_node_index_desired);
 
-    // if still less than desired, then continue loop. Otherwise break
-    while (cur_eof_offset < eof_offset_desired)
+    if (use_multithreads)
     {
-        // if still same, then store desired and break
-        if (atomic_compare_exchange_weak_explicit(
-            &(nodesystem->atomic_eof_offset),
-            &cur_eof_offset,
-            eof_offset_desired,
-            memory_order_release,
-            memory_order_relaxed
-        ))
-            break;
+        // if still less than desired, then continue loop. Otherwise break
+        while (cur_eof_offset < eof_offset_desired)
+        {
+            // if still same, then store desired and break
+            if (atomic_compare_exchange_weak_explicit(
+                &(nodesystem->atomic_eof_offset),
+                &cur_eof_offset,
+                eof_offset_desired,
+                memory_order_release,
+                memory_order_relaxed
+            ))
+                break;
+        }
+    }
+    else
+    {
+        if (cur_eof_offset < eof_offset_desired)
+        {
+            atomic_store_explicit(&(nodesystem->atomic_eof_offset), eof_offset_desired, memory_order_release);
+        }
     }
 
-    pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
-
-    if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+    if (use_multithreads)
     {
+        pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
+
+        if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+        {
+            pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+        }
+
         pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
-
-        GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
     }
-
-    pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+    else
+    {
+        if (nodesystem->io_stream.set_eof(eof_offset_desired) < 0)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+    }
 
     if (dst_result)
     {
