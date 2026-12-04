@@ -9,15 +9,12 @@
 
 #include <stdint.h>
 #include <sys/types.h>
-#include <stdatomic.h>
 
 typedef unsigned short size16_t;
 typedef unsigned char size8_t;
 
 typedef unsigned int GALNS_NodeIndex;
-typedef atomic_uint GALNS_AtomicNodeIndex;
 typedef off64_t GALNS_EOFOffset;
-typedef _Atomic(off64_t) GALNS_AtomicEOFOffset;
 typedef long long int GALNS_NodeIndexOrError;
 
 typedef struct GALNS_Version
