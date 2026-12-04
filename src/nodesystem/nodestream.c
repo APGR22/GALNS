@@ -112,6 +112,9 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem, bool use_m
     GALNS_NodeIndex get_end_node_index = 0; // null
     GALNS_EOFOffset eof_offset_desired = 0; // null
 
+    // need optimize for multi threading,
+    // that can also revert new node if error occured
+
     if (use_multithreads)
     {
         pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
@@ -164,6 +167,9 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
     uint32_t left = 0; // null
     GALNS_NodeIndex get_end_node_index = 0; // null
     GALNS_EOFOffset eof_offset_desired = 0; // null
+
+    // need optimize for multi threading,
+    // that can also revert new node if error occured
 
     if (use_multithreads)
     {
