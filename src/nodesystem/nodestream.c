@@ -155,7 +155,7 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem, bool use_m
     return get_end_node_index - 1;
 }
 
-int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS_NodeIndex *dst_result, bool use_multithreads)
+int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS_NodeIndex *dst_first_node_index, bool use_multithreads)
 {
     if (!nodesystem) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: nodesystem is NULL", -1);
     if (maxcount == 0) return 0;
@@ -209,16 +209,9 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
         pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
     }
 
-    if (dst_result)
+    if (dst_first_node_index)
     {
-        for (
-            uint64_t index = 0, node_index = get_end_node_index - count;
-            index < count;
-            index++, node_index++
-        )
-        {
-            dst_result[index] = node_index;
-        }
+        *dst_first_node_index = get_end_node_index - count;
     }
 
     return count;
