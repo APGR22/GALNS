@@ -33,7 +33,11 @@ int main()
     );
     if (!nodesystem)
     {
+#ifdef GALNS_PLATFORM_WINDOWS
         printf("ERROR: %s (%d)\n", GALNS_GetErrorMsg(), GetLastError());
+#elif defined(GALNS_PLATFORM_LINUX)
+        printf("ERROR: %s (%d)\n", GALNS_GetErrorMsg(), strerror(errno));
+#endif
 
         GALNS_Quit();
         return -1;

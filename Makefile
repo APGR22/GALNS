@@ -38,7 +38,7 @@ else
 		EXEC_FILE_EXT = .elf
 		LIBS_FILE_EXT = .so
 	
-		MACROS += -D_LARGEFILE64_SOURCE
+		MACROS += -D_LARGEFILE64_SOURCE -D__USE_LARGEFILE64
 	else
 		MKDIR = ''
 	endif
@@ -54,7 +54,7 @@ ifeq ("$(wildcard bin)","")
 endif
 	${CC} -o bin/galns${LIBS_FILE_EXT} ${SRCS} -I${INCLUDE} ${CFLAGS} -shared -fPIC ${LIBS} ${MACROS} -DGALNS_API_EXPORT=1
 
-test: test/main_create.c test/main_load.c
+test: test/main_create.c test/main_load.c test/main.h
 ifeq ("$(wildcard bin)","")
 	${MKDIR} bin
 endif

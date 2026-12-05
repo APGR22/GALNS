@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdlib.h>
 
 #ifdef GALNS_PLATFORM_WINDOWS
 #   include <fileapi.h>
@@ -12,6 +13,7 @@ HANDLE __io_handle = INVALID_HANDLE_VALUE;
 #   include <fcntl.h>
 #   include <unistd.h>
 #   include <sys/stat.h>
+#   include <errno.h>
 
 int __io_fd = -1;
 #else
@@ -52,15 +54,23 @@ int _io_open(const char *filename, GALNS_IO_OPENMODE mode)
     __io_handle = handle_temp;
 
     return 0;
-#elif defined(GALNS_PLATFORM_LINUX) // need to check file exists if the mode is LOAD
-    int flags = O_LARGEFILE | O_CREAT | O_RDWR;
+#elif defined(GALNS_PLATFORM_LINUX)
+    int flags = O_LARGEFILE | O_RDWR;
+    mode_t modes = 0;
     if (mode == GALNS_IO_OPENMODE_NEW)
     {
-        flags |= O_TRUNC;
+        flags |= O_CREAT;
+        modes |= S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+    }
+    else // LOAD
+    {
+        if (access(filename, F_OK) < 0) return -1;
+        if (access(filename, R_OK) < 0) return -2;
+        if (access(filename, W_OK) < 0) return -3;
     }
 
-    int fd_temp = open64(filename, flags, S_IRWXU | S_IRWXG | S_IRWXO);
-    if (fd_temp < 0) return -1;
+    int fd_temp = open64(filename, flags, modes);
+    if (fd_temp < 0) return -4;
 
     __io_fd = fd_temp;
 
@@ -203,7 +213,12 @@ ssize_t _io_set_eof(uint64_t length)
 
     return length_result.QuadPart;
 #elif defined(GALNS_PLATFORM_LINUX) // need to return file size
-    return ftruncate64(__io_fd, length);
+    if (ftruncate64(__io_fd, length) < 0) return -1;
+
+    struct stat64 fd_stats;
+    if (fstat64(__io_fd, &fd_stats) < 0) return -2;
+
+    return fd_stats.st_size;
 #else
     if (fseek(__io_file, length-1, SEEK_SET) < 0) return -1;
 

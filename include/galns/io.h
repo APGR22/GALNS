@@ -7,6 +7,9 @@
 #   ifndef _LARGEFILE64_SOURCE
 #       define _LARGEFILE64_SOURCE
 #   endif
+#   ifndef __USE_LARGEFILE64
+#       define __USE_LARGEFILE64
+#   endif
 #endif
 
 #include <stdint.h>
