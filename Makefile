@@ -54,7 +54,7 @@ ifeq ("$(wildcard bin)","")
 endif
 	${CC} -o bin/galns${LIBS_FILE_EXT} ${SRCS} -I${INCLUDE} ${CFLAGS} -shared -fPIC ${LIBS} ${MACROS} -DGALNS_API_EXPORT=1
 
-test: test/main_create.c test/main_load.c test/main.h
+test: test/*.c test/*.h
 ifeq ("$(wildcard bin)","")
 	${MKDIR} bin
 endif
