@@ -18,6 +18,13 @@ int main()
     io_stream.set_eof = _io_set_eof;
     io_stream.close = _io_close;
 
+    puts("LOG: Create Mutex Interface");
+    GALNS_MutexInterface mutex_interface;
+    mutex_interface.create = _mutex_create;
+    mutex_interface.lock = _mutex_lock;
+    mutex_interface.unlock = _mutex_unlock;
+    mutex_interface.destroy = _mutex_destroy;
+
     puts("LOG: Load Nodesystem");
     size16_t node_data_size = 0;
     size16_t node_flags_size = 0;
@@ -25,6 +32,7 @@ int main()
     size16_t header_metadata_size = 0;
     GALNS_Nodesystem *nodesystem = GALNS_LoadNodesystem(
         &io_stream,
+        &mutex_interface,
         ".dumptest/test.galns",
         &node_data_size,
         &node_flags_size,

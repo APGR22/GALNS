@@ -3,6 +3,7 @@
 
 #include "../macro.h"
 #include "../io.h"
+#include "../thread.h"
 #include "../type.h"
 
 #define GALNS_MAX_NODESYSTEM_METADATA_SIZE 2048
@@ -11,6 +12,7 @@ typedef struct GALNS_Nodesystem GALNS_Nodesystem;
 
 GALNS_API GALNS_Nodesystem *GALNS_CreateNodesystem(
     const GALNS_IOInterface *io_stream,
+    const GALNS_MutexInterface *mutex_interface,
     const char *filename,
     size16_t node_data_size,
     size16_t node_flags_size,
@@ -26,6 +28,7 @@ GALNS_API GALNS_Nodesystem *GALNS_CreateNodesystem(
  */
 GALNS_API GALNS_Nodesystem *GALNS_LoadNodesystem(
     const GALNS_IOInterface *io_stream,
+    const GALNS_MutexInterface *mutex_interface,
     const char *filename,
     size16_t *dst_node_data_size,
     size16_t *dst_node_flags_size,

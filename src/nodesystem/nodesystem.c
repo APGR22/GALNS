@@ -206,6 +206,7 @@ ssize_t __GALNS_Internal_HashNodesystemHeader(unsigned char *dst, GALNS_Internal
 
 GALNS_Nodesystem *GALNS_CreateNodesystem(
     const GALNS_IOInterface *io_stream,
+    const GALNS_MutexInterface *mutex_interface,
     const char *filename,
     size16_t node_data_size,
     size16_t node_flags_size,
@@ -214,6 +215,7 @@ GALNS_Nodesystem *GALNS_CreateNodesystem(
 )
 {
     if (!io_stream) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: io_stream is NULL", NULL);
+    if (!mutex_interface) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: mutex_interface is NULL", NULL);
     if (!filename) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: filename is NULL", NULL);
 
     /* INIT */
@@ -238,6 +240,11 @@ GALNS_Nodesystem *GALNS_CreateNodesystem(
     if (!bin) GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to calloc binary object", error);
 
     nodesystem->io_stream = *io_stream;
+    nodesystem->mutex_interface = *mutex_interface;
+
+    nodesystem->mutexes.nodestream_set_eof_ops = mutex_interface->create();
+    if (nodesystem->mutexes.nodestream_set_eof_ops == GALNS_NULL_MUTEX_INTERFACE_TYPE) GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to create mutex", error);
+
     nodesystem->header.version.major = GALNS_VERSION_MAJOR;
     nodesystem->header.version.minor = GALNS_VERSION_MINOR;
     nodesystem->header.version.patch = GALNS_VERSION_PATCH;
@@ -283,6 +290,7 @@ GALNS_Nodesystem *GALNS_CreateNodesystem(
 
 GALNS_Nodesystem *GALNS_LoadNodesystem(
     const GALNS_IOInterface *io_stream,
+    const GALNS_MutexInterface *mutex_interface,
     const char *filename,
     size16_t *dst_node_data_size,
     size16_t *dst_node_flags_size,
@@ -291,6 +299,7 @@ GALNS_Nodesystem *GALNS_LoadNodesystem(
 )
 {
     if (!io_stream) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: io_stream is NULL", NULL);
+    if (!mutex_interface) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: mutex_interface is NULL", NULL);
     if (!filename) GALNS_INTERNAL_DEBUG_ERROR_RETURN("Invalid argument: filename is NULL", NULL);
 
     /* INIT */
@@ -322,6 +331,11 @@ GALNS_Nodesystem *GALNS_LoadNodesystem(
         GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to read Nodesystem header", error);
 
     nodesystem->io_stream = *io_stream;
+    nodesystem->mutex_interface = *mutex_interface;
+
+    nodesystem->mutexes.nodestream_set_eof_ops = mutex_interface->create();
+    if (nodesystem->mutexes.nodestream_set_eof_ops == GALNS_NULL_MUTEX_INTERFACE_TYPE) GALNS_INTERNAL_DEBUG_ERROR_GOTO("Failed to create mutex", error);
+
     nodesystem->header.metadata = metadata;
 
     __GALNS_Internal_ConvertBin2NodesystemHeader(nodesystem, bin);
@@ -433,4 +447,6 @@ void GALNS_ReleaseNodesystem(GALNS_Nodesystem *nodesystem)
 
     free(nodesystem);
     free(nodesystem->header.metadata);
+
+    nodesystem->mutex_interface.destroy(nodesystem->mutexes.nodestream_set_eof_ops);
 }

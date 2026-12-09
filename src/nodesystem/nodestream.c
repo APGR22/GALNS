@@ -1,5 +1,4 @@
 #include <galns/nodesystem/nodestream.h>
-#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
@@ -8,8 +7,6 @@
 #include "nodesystem.c.h"
 #include "../galns.c.h"
 #include "../debug.c.h"
-
-pthread_mutex_t __galns_internal_mutex_set_eof_ops_lock = PTHREAD_MUTEX_INITIALIZER;
 
 int __GALNS_Internal_ConvertNodeConfig2Bin(
     void *dst,
@@ -117,17 +114,19 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem, bool use_m
 
     if (use_multithreads)
     {
-        pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
+        if (nodesystem->mutex_interface.lock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to lock mutex", -2);
     }
 
     if (nodesystem->header.end_node_index == UINT32_MAX)
     {
         if (use_multithreads)
         {
-            pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+            if (nodesystem->mutex_interface.unlock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+                GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to unlock mutex", -3);
         }
 
-        GALNS_INTERNAL_DEBUG_ERROR_RETURN("It has reach max node index", -2);
+        GALNS_INTERNAL_DEBUG_ERROR_RETURN("It has reach max node index", -4);
     }
 
     get_end_node_index = nodesystem->header.end_node_index + 1;
@@ -139,10 +138,11 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem, bool use_m
         {
             if (use_multithreads)
             {
-                pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+            if (nodesystem->mutex_interface.unlock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+                GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to unlock mutex", -5);
             }
 
-            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -6);
         }
     }
 
@@ -152,7 +152,8 @@ GALNS_NodeIndexOrError GALNS_CreateNode(GALNS_Nodesystem *nodesystem, bool use_m
 
     if (use_multithreads)
     {
-        pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+        if (nodesystem->mutex_interface.unlock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to unlock mutex", -7);
     }
 
     return get_end_node_index - 1;
@@ -173,7 +174,8 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
 
     if (use_multithreads)
     {
-        pthread_mutex_lock(&__galns_internal_mutex_set_eof_ops_lock);
+        if (nodesystem->mutex_interface.lock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to lock mutex", -2);
     }
 
     left = UINT32_MAX - nodesystem->header.end_node_index;
@@ -181,7 +183,8 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
     {
         if (use_multithreads)
         {
-            pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+            if (nodesystem->mutex_interface.unlock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+                GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to unlock mutex", -3);
         }
         
         return 0;
@@ -199,10 +202,11 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
         {
             if (use_multithreads)
             {
-                pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+                if (nodesystem->mutex_interface.unlock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+                    GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to unlock mutex", -4);
             }
 
-            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -3);
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to set EOF", -5);
         }
     }
 
@@ -212,7 +216,8 @@ int64_t GALNS_CreateNodes(GALNS_Nodesystem *nodesystem, uint32_t maxcount, GALNS
 
     if (use_multithreads)
     {
-        pthread_mutex_unlock(&__galns_internal_mutex_set_eof_ops_lock);
+        if (nodesystem->mutex_interface.unlock(nodesystem->mutexes.nodestream_set_eof_ops) < 0)
+            GALNS_INTERNAL_DEBUG_ERROR_RETURN("Failed to unlock mutex", -6);
     }
 
     if (dst_first_node_index)

@@ -4,6 +4,7 @@
 #include <galns/nodesystem/nodesystem.h>
 #include <galns/type.h>
 #include <galns/io.h>
+#include <galns/thread.h>
 #include <galns/macro.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -29,10 +30,17 @@ typedef struct GALNS_Internal_NodesystemHeader
     bool is_little_endian;
 } GALNS_Internal_NodesystemHeader;
 
+typedef struct GALNS_Internal_Mutexes
+{
+    GALNS_MutexInterfaceType nodestream_set_eof_ops;
+} GALNS_Internal_Mutexes;
+
 struct GALNS_Nodesystem
 {
     GALNS_IOInterface io_stream;
+    GALNS_MutexInterface mutex_interface;
     GALNS_Internal_NodesystemHeader header;
+    GALNS_Internal_Mutexes mutexes;
     GALNS_EOFOffset eof_offset;
 };
 

@@ -4,6 +4,7 @@
 #include "macro.h"
 #include "debug.h"
 #include "io.h"
+#include "thread.h"
 #include "nodesystem/nodesystem.h"
 #include "nodesystem/nodestream.h"
 
